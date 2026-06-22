@@ -10,6 +10,7 @@ class HashRing{
     constructor(){
         this.nodes=[];
         this.seed=42;
+        this.health=new Map();
     }
     addNode(address,virtualName,physicalName){
         const hash=murmur.murmur3(virtualName,this.seed)>>>0;
@@ -19,12 +20,26 @@ class HashRing{
     }
     findOwner(key){
         const hash=murmur.murmur3(key,this.seed)>>>0;
-        for (const node of this.nodes){
-            if (hash<=node.hash){
-                return node;
+        var ownerIndex=-1;
+        for (var i=0;i<this.nodes.length;i++){
+            if (hash<=this.nodes[i].hash){
+                ownerIndex=i;
+                break;
             }
         }
-        return this.nodes[0];
+        ownerIndex===-1?ownerIndex=0:null;
+        if (this.health.get(this.nodes[ownerIndex].address)){
+            return this.nodes[ownerIndex];
+        }
+        else{
+            for (var i=0;i<this.nodes.length;i++){
+                const node=this.nodes[(ownerIndex+i)%this.nodes.length];
+                if (this.health.get(node.address)){
+                    return node;
+                }
+            }
+        }
+        return null;
     }
     deleteNode(node){
         this.nodes=this.nodes.filter(element=>element!=node);
@@ -32,6 +47,16 @@ class HashRing{
     printRing(){
         for (const node of this.nodes){
             console.log(node.virtualName,node.address,node.hash)
+        }
+    }
+    async healthCheck(){
+        for (const [server,status] of this.health){
+            try{
+                const response=await fetch(server+"/health");
+                this.health.set(server,response.ok);
+            }catch{
+                this.health.set(server,false);
+            }
         }
     }
 }
@@ -42,11 +67,17 @@ class Node{
         this.virtualName=virtualName;
         this.physicalName=physicalName;
         this.hash=hash;
-        this.healthy=true;
     }
 }
 
 var hashRing=new HashRing();
+
+hashRing.health=new Map([
+    ["http://localhost:3001",true],
+    ["http://localhost:3002",true],
+    ["http://localhost:3003",true]
+]);
+
 for (var i=1;i<4;i++){
     const physicalName=`server${i}`;
     const address=`http://localhost:300${i}`;
@@ -60,7 +91,9 @@ const getEndpoint=(key)=>{
     return hashRing.findOwner(key).address;
 }
 
-app.get("/favicon.ico",(req,res)=>{
+setInterval(()=>hashRing.healthCheck(),60000);
+
+app.get("/favicon.ico",(req,res)=>{    //Annoying favicon.ico kept getting sent
     res.status(204).end();
 })
 
@@ -70,7 +103,6 @@ app.use("/:key",createProxyMiddleware({
     router: (req)=>{
         const key=req.params.key;
         if (key){
-            console.log(getEndpoint(key));
             return getEndpoint(key)+`/${key}`;
         }
         return "http://localhost:3000"

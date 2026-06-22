@@ -10,6 +10,12 @@ app.get("/:key",(req,res)=>{
     res.send("You're talking to server 3");
 })
 
+app.get("/health",(req,res)=>{
+    res.json({
+        healthy:true
+    });
+})
+
 app.listen(port,()=>{
     console.log("Server running on port ",port);
 })
