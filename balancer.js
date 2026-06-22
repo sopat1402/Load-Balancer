@@ -1,4 +1,10 @@
-import murmur from "murmurhash-js"
+import murmur from "murmurhash-js";
+import express from "express";
+import {createProxyMiddleware} from "http-proxy-middleware";
+
+const app=express();
+app.use(express.json());
+
 
 class HashRing{
     constructor(){
@@ -41,7 +47,7 @@ class Node{
 }
 
 var hashRing=new HashRing();
-for (var i=1;i<5;i++){
+for (var i=1;i<4;i++){
     const physicalName=`server${i}`;
     const address=`http://localhost:300${i}`;
     for (var j=1;j<101;j++){
@@ -50,14 +56,27 @@ for (var i=1;i<5;i++){
     }
 }
 
-var distribution={
-    "server1":0,
-    "server2":0,
-    "server3":0,
-    "server4":0
+const getEndpoint=(key)=>{
+    return hashRing.findOwner(key).address;
 }
-for (var i=1;i<10001;i++){
-    const server=hashRing.findOwner(`user${i}`).physicalName;
-    distribution[server]+=1;
-}
-console.log(distribution);
+
+app.get("/favicon.ico",(req,res)=>{
+    res.status(204).end();
+})
+
+app.use("/:key",createProxyMiddleware({
+    changeOrigin:true,
+    target:"http://localhost:3000",
+    router: (req)=>{
+        const key=req.params.key;
+        if (key){
+            console.log(getEndpoint(key));
+            return getEndpoint(key)+`/${key}`;
+        }
+        return "http://localhost:3000"
+    }
+}))
+
+app.listen(3000,()=>{
+    console.log("Server running on port 3000");
+})
